@@ -296,12 +296,12 @@ in
 
   bazarr-notification-providers = pkgs.runCommand "unit-test-bazarr-notification-providers" { } ''
     ${check "a known provider passes" (
-      !fails { notificationProviders.Discord.url = "discord://id/token"; } "unknown provider"
+      !fails { notifications.providers.Discord.url = "discord://id/token"; } "unknown provider"
     )}
     ${check "an unknown provider fails" (
       fails {
-        notificationProviders.Nope.url = "nope://";
-      } ''nixflix.bazarr.notificationProviders has an unknown provider: "Nope".''
+        notifications.providers.Nope.url = "nope://";
+      } ''nixflix.bazarr.notifications.providers has an unknown provider: "Nope".''
     )}
     echo 'PASS: bazarr-notification-providers' > $out
   '';

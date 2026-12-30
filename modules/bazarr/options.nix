@@ -626,6 +626,19 @@ in
         };
       };
 
+    notifications = {
+      silentForManualActions = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Whether to skip notifications for manually downloaded or uploaded subtitles.";
+      };
+      notifyWhenNoMissingSubtitles = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Whether to notify when an episode or movie synced by a LIVE event has no missing subtitles.";
+      };
+    };
+
     settings = mkOption {
       type = types.submodule { freeformType = (pkgs.formats.yaml { }).type; };
       description = ''

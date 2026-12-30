@@ -135,6 +135,8 @@ in
           wanted_search_frequency_movie = mkDefault scheduler.searchAndUpgrade.missingMovies;
           upgrade_frequency = mkDefault scheduler.searchAndUpgrade.upgradePrevious;
           debug = mkDefault logging.debug;
+          dont_notify_manual_actions = mkDefault cfg.notifications.silentForManualActions;
+          notify_if_nothing_is_missing_for_signalr_event = mkDefault cfg.notifications.notifyWhenNoMissingSubtitles;
         };
         auth = {
           type = mkDefault general.security.authentication;

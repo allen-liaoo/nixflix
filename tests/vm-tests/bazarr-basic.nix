@@ -42,7 +42,7 @@ pkgs.testers.runNixOSTest {
           };
           defaultProfile.series = "English";
         };
-        notificationProviders.Discord.url = "discord://id/token";
+        notifications.providers.Discord.url = "discord://id/token";
       };
     };
   };
