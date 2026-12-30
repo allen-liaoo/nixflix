@@ -14,6 +14,20 @@ let
     name = "Bazarr";
   };
   cfg = config.nixflix.bazarr;
+
+  boolOpt =
+    default: description:
+    mkOption {
+      type = types.bool;
+      inherit default description;
+    };
+  enumOpt =
+    choices: default: description:
+    mkOption {
+      # A null default also allows null
+      type = (if default == null then types.nullOr else id) (types.enum choices);
+      inherit default description;
+    };
 in
 {
   options.nixflix.bazarr = {
@@ -95,34 +109,24 @@ in
         };
 
         security = {
-          authentication = mkOption {
-            type = types.nullOr (
-              types.enum [
-                "basic"
-                "form"
-                "oidc"
-              ]
-            );
-            default = null;
-            description = ''
-              How Bazarr's web UI asks users to log in:
+          authentication = enumOpt [ "basic" "form" "oidc" ] null ''
+            How Bazarr's web UI asks users to log in:
 
-              - `null`: no login. Anyone who can reach the web UI can use it, and
-                the page also gives them the API key.
-              - `"basic"`: HTTP basic authentication (the browser's login prompt).
-              - `"form"`: Bazarr's own login page.
-              - `"oidc"`: single sign-on through an OpenID Connect provider,
-                configured with `security.oidc`. It turns off password login,
-                but the API key still works.
+            - `null`: no login. Anyone who can reach the web UI can use it, and
+              the page also gives them the API key.
+            - `"basic"`: HTTP basic authentication (the browser's login prompt).
+            - `"form"`: Bazarr's own login page.
+            - `"oidc"`: single sign-on through an OpenID Connect provider,
+              configured with `security.oidc`. It turns off password login,
+              but the API key still works.
 
-              `"basic"` and `"form"` need `security.username` and
-              `security.password`. Bazarr only enforces this when settings are
-              saved in its web UI, not at startup, so without them nobody can log
-              in.
+            `"basic"` and `"form"` need `security.username` and
+            `security.password`. Bazarr only enforces this when settings are
+            saved in its web UI, not at startup, so without them nobody can log
+            in.
 
-              The API always requires `security.apiKey`, whatever this is set to.
-            '';
-          };
+            The API always requires `security.apiKey`, whatever this is set to.
+          '';
           apiKey = secrets.mkSecretOption {
             default = null;
             description = ''
@@ -157,21 +161,13 @@ in
               from `config.yaml`.
             '';
           };
-          corsHeader = mkOption {
-            type = types.bool;
-            default = false;
-            description = ''
-              Whether to send CORS headers, so other sites can use the API.
-            '';
-          };
-          allowIframeEmbedding = mkOption {
-            type = types.bool;
-            default = false;
-            description = ''
-              Whether login keeps working when Bazarr is embedded in another
-              site. Weakens protection against cross-site request forgery.
-            '';
-          };
+          corsHeader = boolOpt false ''
+            Whether to send CORS headers, so other sites can use the API.
+          '';
+          allowIframeEmbedding = boolOpt false ''
+            Whether login keeps working when Bazarr is embedded in another
+            site. Weakens protection against cross-site request forgery.
+          '';
           oidc = {
             issuer = mkOption {
               type = types.str;
@@ -239,14 +235,10 @@ in
         };
 
         webhooks = {
-          enableExternalWebhook = mkOption {
-            type = types.bool;
-            default = false;
-            description = ''
-              Whether to call `webhooks.webhookUrl` after subtitles are added or
-              deleted.
-            '';
-          };
+          enableExternalWebhook = boolOpt false ''
+            Whether to call `webhooks.webhookUrl` after subtitles are added or
+            deleted.
+          '';
           webhookUrl = secrets.mkSecretOption {
             default = "";
             example = "http://localhost:2875/triggers/bazarr";
@@ -271,19 +263,9 @@ in
         };
 
         proxy = {
-          type = mkOption {
-            type = types.nullOr (
-              types.enum [
-                "http"
-                "socks5"
-                "socks5h"
-              ]
-            );
-            default = null;
-            description = ''
-              Proxy for Bazarr's outgoing requests.
-            '';
-          };
+          type = enumOpt [ "http" "socks5" "socks5h" ] null ''
+            Proxy for Bazarr's outgoing requests.
+          '';
           host = mkOption {
             type = types.str;
             default = "";
@@ -327,51 +309,24 @@ in
         };
 
         analytics = {
-          enable = mkOption {
-            type = types.bool;
-            default = false;
-            description = ''
-              Whether to send anonymous usage data. Off by default, unlike in
-              Bazarr.
-            '';
-          };
+          enable = boolOpt false ''
+            Whether to send anonymous usage data. Off by default, unlike in
+            Bazarr.
+          '';
         };
       };
 
       ui = {
-        listView.pageSize = mkOption {
-          type = types.enum [
-            25
-            50
-            100
-            250
-            500
-            1000
-          ];
-          default = 25;
-          description = ''
-            Number of items per page.
-          '';
-        };
-        style.theme = mkOption {
-          type = types.enum [
-            "auto"
-            "light"
-            "dark"
-          ];
-          default = "auto";
-          description = ''
-            Web UI theme. `"auto"` follows the browser.
-          '';
-        };
-        badgeDisplay.showLiveBadge = mkOption {
-          type = types.bool;
-          default = true;
-          description = ''
-            Whether to show the "LIVE" badge while Bazarr is connected to Sonarr
-            or Radarr.
-          '';
-        };
+        listView.pageSize = enumOpt [ 25 50 100 250 500 1000 ] 25 ''
+          Number of items per page.
+        '';
+        style.theme = enumOpt [ "auto" "light" "dark" ] "auto" ''
+          Web UI theme. `"auto"` follows the browser.
+        '';
+        badgeDisplay.showLiveBadge = boolOpt true ''
+          Whether to show the "LIVE" badge while Bazarr is connected to Sonarr
+          or Radarr.
+        '';
       };
 
       scheduler =
@@ -460,11 +415,7 @@ in
                 hour = 4;
               }
               // {
-                useCachedParserResults = mkOption {
-                  type = types.bool;
-                  default = true;
-                  description = "Whether to reuse the embedded subtitles parser's results.";
-                };
+                useCachedParserResults = boolOpt true "Whether to reuse the embedded subtitles parser's results.";
               };
             movies =
               mkScheduleOptions {
@@ -473,11 +424,7 @@ in
                 hour = 4;
               }
               // {
-                useCachedParserResults = mkOption {
-                  type = types.bool;
-                  default = true;
-                  description = "Whether to reuse the embedded subtitles parser's results.";
-                };
+                useCachedParserResults = boolOpt true "Whether to reuse the embedded subtitles parser's results.";
               };
           };
 
@@ -521,11 +468,7 @@ in
         };
 
       maintenance.logging = {
-        debug = mkOption {
-          type = types.bool;
-          default = false;
-          description = "Whether to log debug messages. Only enable temporarily.";
-        };
+        debug = boolOpt false "Whether to log debug messages. Only enable temporarily.";
         includeFilter = mkOption {
           type = types.str;
           default = "";
@@ -536,16 +479,8 @@ in
           default = "";
           description = "Hide log entries that contain this in the web UI.";
         };
-        useRegex = mkOption {
-          type = types.bool;
-          default = false;
-          description = "Whether the filters are regular expressions.";
-        };
-        ignoreCase = mkOption {
-          type = types.bool;
-          default = false;
-          description = "Whether the filters ignore case.";
-        };
+        useRegex = boolOpt false "Whether the filters are regular expressions.";
+        ignoreCase = boolOpt false "Whether the filters ignore case.";
       };
     };
 
@@ -574,23 +509,15 @@ in
       in
       {
         selection = {
-          singleLanguage = mkOption {
-            type = types.bool;
-            default = false;
-            description = ''
-              Whether to download a single subtitle file, without the language
-              code in its file name. Only for media players that need it.
-            '';
-          };
-          deepAnalyzeMedia = mkOption {
-            type = types.bool;
-            default = false;
-            description = ''
-              Whether to deeply analyze media file to get audio tracks language.
-              When turned on, enables `languages.selection.unknownAudioLanguage` to
-              be used by Bazarr.
-            '';
-          };
+          singleLanguage = boolOpt false ''
+            Whether to download a single subtitle file, without the language
+            code in its file name. Only for media players that need it.
+          '';
+          deepAnalyzeMedia = boolOpt false ''
+            Whether to deeply analyze media file to get audio tracks language.
+            When turned on, enables `languages.selection.unknownAudioLanguage` to
+            be used by Bazarr.
+          '';
           unknownAudioLanguage = mkUnknownLanguageOption {
             description = ''
               The language to treat unknown language auto track as. shown when
@@ -607,16 +534,8 @@ in
         };
 
         profiles.tagBasedSelection = {
-          series = mkOption {
-            type = types.bool;
-            default = false;
-            description = "Whether series get the profile whose `tag` they have on every sync.";
-          };
-          movies = mkOption {
-            type = types.bool;
-            default = false;
-            description = "Whether movies get the profile whose `tag` they have on every sync.";
-          };
+          series = boolOpt false "Whether series get the profile whose `tag` they have on every sync.";
+          movies = boolOpt false "Whether movies get the profile whose `tag` they have on every sync.";
           removeProfileTags = mkOption {
             type = types.listOf types.str;
             default = [ ];
@@ -655,18 +574,6 @@ in
 
     subtitles =
       let
-        bool =
-          default: description:
-          mkOption {
-            type = types.bool;
-            inherit default description;
-          };
-        oneOf =
-          choices: default: description:
-          mkOption {
-            type = types.enum choices;
-            inherit default description;
-          };
         # A score threshold that turns its feature off when null
         threshold =
           description:
@@ -680,16 +587,16 @@ in
       {
         files = {
           folder =
-            oneOf [ "current" "relative" "absolute" ] "current"
+            enumOpt [ "current" "relative" "absolute" ] "current"
               "Where subtitles are saved: next to the media file, or in `customFolder`, relative to it or absolute.";
           customFolder = mkOption {
             type = types.str;
             default = "";
             description = "Subtitle folder when `folder` is `\"relative\"` or `\"absolute\"`.";
           };
-          hiExtension = oneOf [ "hi" "sdh" "cc" ] "hi" "File extension of hearing-impaired subtitles.";
-          m49RegionTags = bool false "Whether to save subtitles with UN M.49 region tags, such as `es-419`.";
-          utf8Encode = bool true "Whether to re-encode downloaded subtitles to UTF-8.";
+          hiExtension = enumOpt [ "hi" "sdh" "cc" ] "hi" "File extension of hearing-impaired subtitles.";
+          m49RegionTags = boolOpt false "Whether to save subtitles with UN M.49 region tags, such as `es-419`.";
+          utf8Encode = boolOpt true "Whether to re-encode downloaded subtitles to UTF-8.";
           permissions = mkOption {
             type = types.nullOr (types.strMatching "[0-7]{4}");
             default = null;
@@ -698,28 +605,28 @@ in
           };
 
           embedded = {
-            strmSupport = bool false "Whether to read embedded tracks from the stream URLs in `.strm` files.";
-            treatAsDownloaded = bool true "Whether embedded subtitles count as downloaded.";
-            parser = oneOf [
+            strmSupport = boolOpt false "Whether to read embedded tracks from the stream URLs in `.strm` files.";
+            treatAsDownloaded = boolOpt true "Whether embedded subtitles count as downloaded.";
+            parser = enumOpt [
               "ffprobe"
               "mediainfo"
             ] "ffprobe" "Parser for embedded subtitles. `\"mediainfo\"` needs mediainfo installed.";
-            ignorePgs = bool false "Whether to ignore embedded PGS subtitles.";
-            ignoreVobSub = bool false "Whether to ignore embedded VobSub subtitles.";
-            ignoreAss = bool false "Whether to ignore embedded ASS subtitles.";
-            showOnlyDesiredLanguages = bool true "Whether to hide embedded subtitles in languages that are not desired.";
+            ignorePgs = boolOpt false "Whether to ignore embedded PGS subtitles.";
+            ignoreVobSub = boolOpt false "Whether to ignore embedded VobSub subtitles.";
+            ignoreAss = boolOpt false "Whether to ignore embedded ASS subtitles.";
+            showOnlyDesiredLanguages = boolOpt true "Whether to hide embedded subtitles in languages that are not desired.";
           };
         };
 
         search = {
           upgrading = {
-            enable = bool true "Whether to upgrade subtitles that Bazarr downloaded before.";
+            enable = boolOpt true "Whether to upgrade subtitles that Bazarr downloaded before.";
             days = mkOption {
               type = types.ints.between 0 30;
               default = 7;
               description = "Days to go back in history to upgrade subtitles.";
             };
-            manual = bool true "Whether to also upgrade manually downloaded or translated subtitles.";
+            manual = boolOpt true "Whether to also upgrade manually downloaded or translated subtitles.";
           };
 
           minimumScore = {
@@ -737,69 +644,63 @@ in
 
           performance = {
             adaptiveSearching = {
-              enable = bool true "Whether to skip providers for subtitles that were searched recently.";
-              delay = oneOf [
+              enable = boolOpt true "Whether to skip providers for subtitles that were searched recently.";
+              delay = enumOpt [
                 "1w"
                 "2w"
                 "3w"
                 "4w"
               ] "3w" "Time from the first search until adaptive searching starts.";
-              delta = oneOf [ "3d" "1w" "2w" "3w" "4w" ] "1w" "Time between searches in adaptive searching.";
+              delta = enumOpt [ "3d" "1w" "2w" "3w" "4w" ] "1w" "Time between searches in adaptive searching.";
             };
-            searchProvidersSimultaneously = bool true "Whether to search all enabled providers at once.";
-            skipHashing = bool false "Whether to skip hashing video files, which keeps sleeping disks asleep but can lower scores.";
+            searchProvidersSimultaneously = boolOpt true "Whether to search all enabled providers at once.";
+            skipHashing = boolOpt false "Whether to skip hashing video files, which keeps sleeping disks asleep but can lower scores.";
           };
         };
 
         processing = {
           whisperFallback = {
-            automated = bool false "Whether to use Whisper as fallback for automated searches.";
-            singleSeries = bool false "Whether to use Whisper as fallback for single series searches.";
-            imports = bool false "Whether to use Whisper as fallback for searches triggered by imports.";
+            automated = boolOpt false "Whether to use Whisper as fallback for automated searches.";
+            singleSeries = boolOpt false "Whether to use Whisper as fallback for single series searches.";
+            imports = boolOpt false "Whether to use Whisper as fallback for searches triggered by imports.";
           };
 
           subZero = {
-            hearingImpaired = bool false "Whether to remove text meant for hearing-impaired people.";
-            removeTags = bool false "Whether to remove style tags, such as font, bold and color.";
-            removeEmoji = bool false "Whether to remove emoji.";
-            ocrFixes = bool false "Whether to fix issues from converting bitmap subtitles to text.";
-            commonFixes = bool false "Whether to fix common, whitespace and punctuation issues.";
-            fixUppercase = bool false "Whether to make all-uppercase subtitles readable.";
-            reverseRtl = bool false "Whether to reverse punctuation in right-to-left subtitles.";
-            color = mkOption {
-              type = types.nullOr (
-                types.enum [
-                  "white"
-                  "light-gray"
-                  "red"
-                  "green"
-                  "yellow"
-                  "blue"
-                  "magenta"
-                  "cyan"
-                  "black"
-                  "dark-red"
-                  "dark-green"
-                  "dark-yellow"
-                  "dark-blue"
-                  "dark-magenta"
-                  "dark-cyan"
-                  "dark-grey"
-                ]
-              );
-              default = null;
-              description = "Color to add to subtitles, for players that support color tags. `null` adds none.";
-            };
+            hearingImpaired = boolOpt false "Whether to remove text meant for hearing-impaired people.";
+            removeTags = boolOpt false "Whether to remove style tags, such as font, bold and color.";
+            removeEmoji = boolOpt false "Whether to remove emoji.";
+            ocrFixes = boolOpt false "Whether to fix issues from converting bitmap subtitles to text.";
+            commonFixes = boolOpt false "Whether to fix common, whitespace and punctuation issues.";
+            fixUppercase = boolOpt false "Whether to make all-uppercase subtitles readable.";
+            reverseRtl = boolOpt false "Whether to reverse punctuation in right-to-left subtitles.";
+            color = enumOpt [
+              "white"
+              "light-gray"
+              "red"
+              "green"
+              "yellow"
+              "blue"
+              "magenta"
+              "cyan"
+              "black"
+              "dark-red"
+              "dark-green"
+              "dark-yellow"
+              "dark-blue"
+              "dark-magenta"
+              "dark-cyan"
+              "dark-grey"
+            ] null "Color to add to subtitles, for players that support color tags. `null` adds none.";
           };
 
           audioSync = {
-            enable = bool false "Whether to synchronize subtitles with the audio after downloading them.";
+            enable = boolOpt false "Whether to synchronize subtitles with the audio after downloading them.";
             concurrentSyncs = mkOption {
               type = types.ints.positive;
               default = 1;
               description = "Maximum number of synchronizations at the same time.";
             };
-            engine = oneOf [ "ffsubsync" "lapse" ] "ffsubsync" "Synchronization engine.";
+            engine = enumOpt [ "ffsubsync" "lapse" ] "ffsubsync" "Synchronization engine.";
             lapseUrl = mkOption {
               type = types.str;
               default = "";
@@ -820,15 +721,15 @@ in
             };
             # excludedLanguages: subsync.checker.blacklisted_languages not used yet by Bazarr
 
-            reference = oneOf [
+            reference = enumOpt [
               "subtitles"
               "audio"
             ] "subtitles" "Whether to synchronize to the embedded subtitles or the audio track.";
-            useOriginalLanguage = bool false "Whether manual synchronization uses the audio track in the original language.";
-            autoUseOriginalLanguage = bool false "Whether automatic synchronization uses the audio track in the original language.";
-            doNotFixFramerate = bool true "Whether to leave framerate mismatches unfixed.";
-            goldenSectionSearch = bool true "Whether to search for the best framerate ratio with golden-section search.";
-            maxFramerateDeviation = oneOf [
+            useOriginalLanguage = boolOpt false "Whether manual synchronization uses the audio track in the original language.";
+            autoUseOriginalLanguage = boolOpt false "Whether automatic synchronization uses the audio track in the original language.";
+            doNotFixFramerate = boolOpt true "Whether to leave framerate mismatches unfixed.";
+            goldenSectionSearch = boolOpt true "Whether to search for the best framerate ratio with golden-section search.";
+            maxFramerateDeviation = enumOpt [
               0.05
               0.1
               0.15
@@ -837,7 +738,7 @@ in
             ] 0.1 "Maximum framerate deviation of a synchronization.";
 
             qualityChecks = {
-              minScore = oneOf [
+              minScore = enumOpt [
                 0.0
                 0.1
                 0.2
@@ -850,7 +751,7 @@ in
                 0.9
                 1.0
               ] 0.0 "Minimum alignment score of a synchronization.";
-              maxOffsetSeconds = oneOf [
+              maxOffsetSeconds = enumOpt [
                 5
                 10
                 15
@@ -862,18 +763,18 @@ in
                 300
                 600
               ] 30 "Maximum offset of a synchronization, in seconds.";
-              maxSegmentOffsetSeconds = oneOf [
+              maxSegmentOffsetSeconds = enumOpt [
                 60
                 120
                 300
                 600
               ] 60 "Maximum offset of any subtitle segment, in seconds.";
-              debug = bool false "Whether to create a debug file next to the media instead of synchronizing.";
+              debug = boolOpt false "Whether to create a debug file next to the media instead of synchronizing.";
             };
           };
 
           postProcessing = {
-            enable = bool false "Whether to run `command` after downloading a subtitle.";
+            enable = boolOpt false "Whether to run `command` after downloading a subtitle.";
             command = mkOption {
               type = types.str;
               default = "";
@@ -886,16 +787,8 @@ in
       };
 
     notifications = {
-      silentForManualActions = mkOption {
-        type = types.bool;
-        default = false;
-        description = "Whether to skip notifications for manually downloaded or uploaded subtitles.";
-      };
-      notifyWhenNoMissingSubtitles = mkOption {
-        type = types.bool;
-        default = false;
-        description = "Whether to notify when an episode or movie synced by a LIVE event has no missing subtitles.";
-      };
+      silentForManualActions = boolOpt false "Whether to skip notifications for manually downloaded or uploaded subtitles.";
+      notifyWhenNoMissingSubtitles = boolOpt false "Whether to notify when an episode or movie synced by a LIVE event has no missing subtitles.";
     };
 
     settings = mkOption {
