@@ -92,6 +92,15 @@ in
       let
         general = cfg.application.general;
         inherit (cfg.languages) selection defaultProfile;
+        inherit (cfg.application) scheduler;
+        inherit (cfg.application.maintenance) logging;
+        # Disk indexing of episodes or movies, in the sonarr or radarr section
+        diskIndexing = indexing: {
+          full_update = mkDefault indexing.frequency;
+          full_update_day = mkDefault indexing.dayOfWeek;
+          full_update_hour = mkDefault indexing.timeOfDay;
+          use_ffprobe_cache = mkDefault indexing.useCachedParserResults;
+        };
       in
       {
         general = {
@@ -119,6 +128,13 @@ in
           # The profile itself is set through the API in languages/profiles.
           serie_default_enabled = mkDefault (defaultProfile.series != null);
           movie_default_enabled = mkDefault (defaultProfile.movies != null);
+          page_size = mkDefault cfg.application.ui.listView.pageSize;
+          theme = mkDefault cfg.application.ui.style.theme;
+          show_live_badge = mkDefault cfg.application.ui.badgeDisplay.showLiveBadge;
+          wanted_search_frequency = mkDefault scheduler.searchAndUpgrade.missingSeries;
+          wanted_search_frequency_movie = mkDefault scheduler.searchAndUpgrade.missingMovies;
+          upgrade_frequency = mkDefault scheduler.searchAndUpgrade.upgradePrevious;
+          debug = mkDefault logging.debug;
         };
         auth = {
           type = mkDefault general.security.authentication;
@@ -145,6 +161,25 @@ in
         };
         cors.enabled = mkDefault general.security.corsHeader;
         analytics.enabled = mkDefault general.analytics.enable;
+        sonarr = diskIndexing scheduler.diskIndexing.episodes // {
+          series_sync = mkDefault scheduler.sync.sonarr;
+        };
+        radarr = diskIndexing scheduler.diskIndexing.movies // {
+          movies_sync = mkDefault scheduler.sync.radarr;
+        };
+        backup = {
+          folder = mkDefault scheduler.backups.folder;
+          retention = mkDefault scheduler.backups.retention;
+          frequency = mkDefault scheduler.backups.frequency;
+          day = mkDefault scheduler.backups.dayOfWeek;
+          hour = mkDefault scheduler.backups.timeOfDay;
+        };
+        log = {
+          include_filter = mkDefault logging.includeFilter;
+          exclude_filter = mkDefault logging.excludeFilter;
+          use_regex = mkDefault logging.useRegex;
+          ignore_case = mkDefault logging.ignoreCase;
+        };
       };
 
     assertions =

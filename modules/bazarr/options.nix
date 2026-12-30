@@ -14,26 +14,6 @@ let
     name = "Bazarr";
   };
   cfg = config.nixflix.bazarr;
-
-  langCode2Type = import ./languageType.nix { inherit lib; } "code2";
-  languageMappings = import ./languageMappingType.nix { inherit lib; };
-  mkUndLanguageOption =
-    { description, job }:
-    mkOption {
-      type = types.nullOr langCode2Type;
-      default = null;
-      example = "en";
-      description = ''
-        ${description}
-
-        A language code or name mentioned in `languages.selection.filter`. `null`
-        leaves the language unknown.
-
-        Changing it in the web UI makes Bazarr ${job} right away. Changing it
-        here does not, so existing items only change when Bazarr next does
-        that on its own schedule.
-      '';
-    };
 in
 {
   options.nixflix.bazarr = {
@@ -357,61 +337,294 @@ in
           };
         };
       };
-    };
 
-    languages = {
-      selection = {
-        deepAnalyzeMedia = mkOption {
+      ui = {
+        listView.pageSize = mkOption {
+          type = types.enum [
+            25
+            50
+            100
+            250
+            500
+            1000
+          ];
+          default = 25;
+          description = ''
+            Number of items per page.
+          '';
+        };
+        style.theme = mkOption {
+          type = types.enum [
+            "auto"
+            "light"
+            "dark"
+          ];
+          default = "auto";
+          description = ''
+            Web UI theme. `"auto"` follows the browser.
+          '';
+        };
+        badgeDisplay.showLiveBadge = mkOption {
+          type = types.bool;
+          default = true;
+          description = ''
+            Whether to show the "LIVE" badge while Bazarr is connected to Sonarr
+            or Radarr.
+          '';
+        };
+      };
+
+      scheduler =
+        let
+          # A dropdown choice, set by name and passed to Bazarr as the value it stores
+          enumFromAttrs =
+            choices:
+            types.coercedTo (types.enum (attrNames choices)) (name: choices.${name}) (
+              types.enum (attrValues choices)
+            );
+
+          # Bazarr stores "Manually" as 100 years, in minutes or hours
+          syncInterval = enumFromAttrs {
+            manually = 52560000;
+            "15m" = 15;
+            "1h" = 60;
+            "3h" = 180;
+            "6h" = 360;
+            "12h" = 720;
+            "24h" = 1440;
+            weekly = 10080;
+          };
+          searchInterval = enumFromAttrs {
+            manually = 876000;
+            "6h" = 6;
+            "12h" = 12;
+            "24h" = 24;
+            weekly = 168;
+          };
+
+          mkScheduleOptions =
+            {
+              what,
+              frequency,
+              hour,
+            }:
+            {
+              frequency = mkOption {
+                type = enumFromAttrs {
+                  manually = "Manually";
+                  daily = "Daily";
+                  weekly = "Weekly";
+                };
+                default = frequency;
+                description = "How often to ${what}.";
+              };
+              dayOfWeek = mkOption {
+                type = enumFromAttrs {
+                  monday = 0;
+                  tuesday = 1;
+                  wednesday = 2;
+                  thursday = 3;
+                  friday = 4;
+                  saturday = 5;
+                  sunday = 6;
+                };
+                default = "sunday";
+                description = "Day to ${what}, when `frequency` is `\"weekly\"`.";
+              };
+              timeOfDay = mkOption {
+                type = types.ints.between 0 23;
+                default = hour;
+                description = "Hour to ${what}.";
+              };
+            };
+        in
+        {
+          sync = {
+            sonarr = mkOption {
+              type = syncInterval;
+              default = "1h";
+              description = "How often to sync with Sonarr.";
+            };
+            radarr = mkOption {
+              type = syncInterval;
+              default = "1h";
+              description = "How often to sync with Radarr.";
+            };
+          };
+
+          diskIndexing = {
+            episodes =
+              mkScheduleOptions {
+                what = "update all episode subtitles from disk";
+                frequency = "daily";
+                hour = 4;
+              }
+              // {
+                useCachedParserResults = mkOption {
+                  type = types.bool;
+                  default = true;
+                  description = "Whether to reuse the embedded subtitles parser's results.";
+                };
+              };
+            movies =
+              mkScheduleOptions {
+                what = "update all movie subtitles from disk";
+                frequency = "daily";
+                hour = 4;
+              }
+              // {
+                useCachedParserResults = mkOption {
+                  type = types.bool;
+                  default = true;
+                  description = "Whether to reuse the embedded subtitles parser's results.";
+                };
+              };
+          };
+
+          searchAndUpgrade = {
+            missingSeries = mkOption {
+              type = searchInterval;
+              default = "6h";
+              description = "How often to search for missing series subtitles.";
+            };
+            missingMovies = mkOption {
+              type = searchInterval;
+              default = "6h";
+              description = "How often to search for missing movie subtitles.";
+            };
+            upgradePrevious = mkOption {
+              type = searchInterval;
+              default = "12h";
+              description = "How often to upgrade previously downloaded subtitles.";
+            };
+          };
+
+          backups =
+            mkScheduleOptions {
+              what = "back up the database and configuration file";
+              frequency = "weekly";
+              hour = 3;
+            }
+            // {
+              folder = mkOption {
+                type = types.str;
+                default = "${cfg.dataDir}/backup";
+                defaultText = literalExpression ''"''${config.nixflix.bazarr.dataDir}/backup"'';
+                description = "Absolute path of the backup folder.";
+              };
+              retention = mkOption {
+                type = types.ints.unsigned;
+                default = 31;
+                description = "Days to keep backups.";
+              };
+            };
+        };
+
+      maintenance.logging = {
+        debug = mkOption {
           type = types.bool;
           default = false;
-          description = ''
-            Whether to deeply analyze media file to get audio tracks language.
-            When turned on, enables `languages.selection.unknownAudioLanguage` to
-            be used by Bazarr.
-          '';
+          description = "Whether to log debug messages. Only enable temporarily.";
         };
-        unknownAudioLanguage = mkUndLanguageOption {
-          description = ''
-            The language to treat unknown language auto track as. shown when
-            `languages.selection.deepAnalyzeMedia` is on.
-          '';
-          job = "recalculate missing subtitles";
+        includeFilter = mkOption {
+          type = types.str;
+          default = "";
+          description = "Only show log entries that contain this in the web UI.";
         };
-        unknownEmbeddedSubtitlesLanguage = mkUndLanguageOption {
-          description = ''
-            The language to treat unknown language embedded subtitles track as.
-          '';
-          job = "index all existing subtitles again";
+        excludeFilter = mkOption {
+          type = types.str;
+          default = "";
+          description = "Hide log entries that contain this in the web UI.";
         };
-      };
-
-      mappings = mkOption {
-        inherit (languageMappings) type;
-        default = [ ];
-        example = literalExpression ''
-          [
-            # Language alias: Spanish (Latino) subtitles count as Spanish
-            { source = "Spanish (Latino)"; target = "Spanish"; }
-            # Subtitle-type fallback: English HI subtitles count as English
-            { source = "English"; sourceType = "hi"; target = "English"; }
-          ]
-        '';
-        description = ''
-          The language mappings in Bazarr's Settings → Languages → Mappings.
-
-          The web UI's three kinds of mapping are:
-          - Language alias: set neither `sourceType` nor `targetType`, and the
-            mapping applies to Standard, HI and Forced subtitles alike.
-          - Subtitle-type fallback: the same language as `source` and
-            `target`, with `sourceType = "hi"` or `"forced"`.
-          - Advanced exact mapping: set both types.
-
-          Changing them in the web UI makes Bazarr recalculate missing
-          subtitles right away. Changing them here does not, so existing items
-          only change when Bazarr does that on its own schedule.
-        '';
+        useRegex = mkOption {
+          type = types.bool;
+          default = false;
+          description = "Whether the filters are regular expressions.";
+        };
+        ignoreCase = mkOption {
+          type = types.bool;
+          default = false;
+          description = "Whether the filters ignore case.";
+        };
       };
     };
+
+    languages =
+      let
+        langCode2Type = import ./languageType.nix { inherit lib; } "code2";
+        languageMappings = import ./languageMappingType.nix { inherit lib; };
+
+        mkUnknownLanguageOption =
+          { description, job }:
+          mkOption {
+            type = types.nullOr langCode2Type;
+            default = null;
+            example = "en";
+            description = ''
+              ${description}
+
+              A language code or name mentioned in `languages.selection.filter`. `null`
+              leaves the language unknown.
+
+              Changing it in the web UI makes Bazarr ${job} right away. Changing it
+              here does not, so existing items only change when Bazarr next does
+              that on its own schedule.
+            '';
+          };
+      in
+      {
+        selection = {
+          deepAnalyzeMedia = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Whether to deeply analyze media file to get audio tracks language.
+              When turned on, enables `languages.selection.unknownAudioLanguage` to
+              be used by Bazarr.
+            '';
+          };
+          unknownAudioLanguage = mkUnknownLanguageOption {
+            description = ''
+              The language to treat unknown language auto track as. shown when
+              `languages.selection.deepAnalyzeMedia` is on.
+            '';
+            job = "recalculate missing subtitles";
+          };
+          unknownEmbeddedSubtitlesLanguage = mkUnknownLanguageOption {
+            description = ''
+              The language to treat unknown language embedded subtitles track as.
+            '';
+            job = "index all existing subtitles again";
+          };
+        };
+
+        mappings = mkOption {
+          inherit (languageMappings) type;
+          default = [ ];
+          example = literalExpression ''
+            [
+              # Language alias: Spanish (Latino) subtitles count as Spanish
+              { source = "Spanish (Latino)"; target = "Spanish"; }
+              # Subtitle-type fallback: English HI subtitles count as English
+              { source = "English"; sourceType = "hi"; target = "English"; }
+            ]
+          '';
+          description = ''
+            The language mappings in Bazarr's Settings → Languages → Mappings.
+
+            The web UI's three kinds of mapping are:
+            - Language alias: set neither `sourceType` nor `targetType`, and the
+              mapping applies to Standard, HI and Forced subtitles alike.
+            - Subtitle-type fallback: the same language as `source` and
+              `target`, with `sourceType = "hi"` or `"forced"`.
+            - Advanced exact mapping: set both types.
+
+            Changing them in the web UI makes Bazarr recalculate missing
+            subtitles right away. Changing them here does not, so existing items
+            only change when Bazarr does that on its own schedule.
+          '';
+        };
+      };
 
     settings = mkOption {
       type = types.submodule { freeformType = (pkgs.formats.yaml { }).type; };
