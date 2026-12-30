@@ -574,6 +574,14 @@ in
       in
       {
         selection = {
+          singleLanguage = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Whether to download a single subtitle file, without the language
+              code in its file name. Only for media players that need it.
+            '';
+          };
           deepAnalyzeMedia = mkOption {
             type = types.bool;
             default = false;
@@ -595,6 +603,25 @@ in
               The language to treat unknown language embedded subtitles track as.
             '';
             job = "index all existing subtitles again";
+          };
+        };
+
+        profiles.tagBasedSelection = {
+          series = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Whether series get the profile whose `tag` they have on every sync.";
+          };
+          movies = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Whether movies get the profile whose `tag` they have on every sync.";
+          };
+          removeProfileTags = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            example = [ "no-subtitles" ];
+            description = "Sonarr or Radarr tags that remove an item's language profile.";
           };
         };
 

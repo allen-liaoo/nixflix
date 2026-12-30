@@ -62,8 +62,10 @@ in
               target = "Spanish";
             }
           ];
-          profiles.English.groups = [ { languages = [ { language = "en"; } ]; } ];
-          defaultProfile.series = "English";
+          profiles = {
+            profiles.English.groups = [ { languages = [ { language = "en"; } ]; } ];
+            defaultProfiles.series = "English";
+          };
         };
       };
       inherit (config.nixflix.bazarr.settings) general auth;
@@ -81,7 +83,7 @@ in
           "spl@forced:spa@forced"
         ]
       )}
-      ${check "languages.defaultProfile sets general.*_default_enabled" (
+      ${check "languages.profiles.defaultProfiles sets general.*_default_enabled" (
         general.serie_default_enabled && !general.movie_default_enabled
       )}
       ${check "settings reach the service as DYNACONF_* env vars" (
@@ -197,8 +199,8 @@ in
       )}
       ${check "a profile language outside the filter fails" (
         failsWith {
-          profiles.Japanese.groups = [ { languages = [ { language = "ja"; } ]; } ];
-        } ''languages.profiles.Japanese has the language "ja", ${notInFilter}''
+          profiles.profiles.Japanese.groups = [ { languages = [ { language = "ja"; } ]; } ];
+        } ''languages.profiles.profiles.Japanese has the language "ja", ${notInFilter}''
       )}
       echo 'PASS: bazarr-language-filter' > $out
     '';
@@ -270,26 +272,30 @@ in
     in
     pkgs.runCommand "unit-test-bazarr-language-profiles" { } ''
       ${check "a profile without groups fails" (
-        failsWith { profiles.Empty.groups = [ ]; } "profiles.Empty.groups is empty"
+        failsWith { profiles.profiles.Empty.groups = [ ]; } "profiles.profiles.Empty.groups is empty"
       )}
       ${check "a group without languages fails" (
         failsWith {
-          profiles.English.groups = [ { languages = [ ]; } ];
-        } "profiles.English.groups has no languages in group 1"
+          profiles.profiles.English.groups = [ { languages = [ ]; } ];
+        } "profiles.profiles.English.groups has no languages in group 1"
       )}
       ${check "a cutoff past the last group fails" (
         failsWith {
-          profiles.English = {
+          profiles.profiles.English = {
             groups = [ english ];
             cutoff = 2;
           };
-        } "profiles.English.cutoff is 2, but the profile has 1 group."
+        } "profiles.profiles.English.cutoff is 2, but the profile has 1 group."
       )}
       ${check "a default profile that is not declared fails" (
-        failsWith {
-          profiles.English.groups = [ english ];
-          defaultProfile.series = "Missing";
-        } ''defaultProfile.series is "Missing", which is not in nixflix.bazarr.languages.profiles.''
+        failsWith
+          {
+            profiles = {
+              profiles.English.groups = [ english ];
+              defaultProfiles.series = "Missing";
+            };
+          }
+          ''defaultProfiles.series is "Missing", which is not in nixflix.bazarr.languages.profiles.profiles.''
       )}
       echo 'PASS: bazarr-language-profiles' > $out
     '';

@@ -91,7 +91,8 @@ in
     nixflix.bazarr.settings =
       let
         general = cfg.application.general;
-        inherit (cfg.languages) selection defaultProfile;
+        inherit (cfg.languages) selection;
+        inherit (cfg.languages.profiles) defaultProfiles tagBasedSelection;
         inherit (cfg.application) scheduler;
         inherit (cfg.application.maintenance) logging;
         # Disk indexing of episodes or movies, in the sonarr or radarr section
@@ -120,14 +121,18 @@ in
           external_webhook_password = mkIf (general.webhooks.password != null) (
             mkDefault general.webhooks.password
           );
+          single_language = mkDefault selection.singleLanguage;
           parse_embedded_audio_track = mkDefault selection.deepAnalyzeMedia;
           default_und_audio_lang = mkDefault selection.unknownAudioLanguage;
           default_und_embedded_subtitles_lang = mkDefault selection.unknownEmbeddedSubtitlesLanguage;
           language_equals = mkDefault (languageMappings.toSetting cfg.languages.mappings);
           # Whether series and movies that Bazarr adds get a default profile.
           # The profile itself is set through the API in languages/profiles.
-          serie_default_enabled = mkDefault (defaultProfile.series != null);
-          movie_default_enabled = mkDefault (defaultProfile.movies != null);
+          serie_default_enabled = mkDefault (defaultProfiles.series != null);
+          movie_default_enabled = mkDefault (defaultProfiles.movies != null);
+          serie_tag_enabled = mkDefault tagBasedSelection.series;
+          movie_tag_enabled = mkDefault tagBasedSelection.movies;
+          remove_profile_tags = mkDefault tagBasedSelection.removeProfileTags;
           page_size = mkDefault cfg.application.ui.listView.pageSize;
           theme = mkDefault cfg.application.ui.style.theme;
           show_live_badge = mkDefault cfg.application.ui.badgeDisplay.showLiveBadge;

@@ -37,10 +37,12 @@ pkgs.testers.runNixOSTest {
             "es"
           ];
           profiles = {
-            English.groups = [ { languages = [ { language = "en"; } ]; } ];
-            Spanish.groups = [ { languages = [ { language = "es"; } ]; } ];
+            profiles = {
+              English.groups = [ { languages = [ { language = "en"; } ]; } ];
+              Spanish.groups = [ { languages = [ { language = "es"; } ]; } ];
+            };
+            defaultProfiles.series = "English";
           };
-          defaultProfile.series = "English";
         };
         notifications.providers.Discord.url = "discord://id/token";
       };
