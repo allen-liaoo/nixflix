@@ -653,6 +653,238 @@ in
         };
       };
 
+    subtitles =
+      let
+        bool =
+          default: description:
+          mkOption {
+            type = types.bool;
+            inherit default description;
+          };
+        oneOf =
+          choices: default: description:
+          mkOption {
+            type = types.enum choices;
+            inherit default description;
+          };
+        # A score threshold that turns its feature off when null
+        threshold =
+          description:
+          mkOption {
+            type = types.nullOr (types.ints.between 0 100);
+            default = null;
+            example = 90;
+            description = "${description} `null` turns the threshold off.";
+          };
+      in
+      {
+        files = {
+          folder =
+            oneOf [ "current" "relative" "absolute" ] "current"
+              "Where subtitles are saved: next to the media file, or in `customFolder`, relative to it or absolute.";
+          customFolder = mkOption {
+            type = types.str;
+            default = "";
+            description = "Subtitle folder when `folder` is `\"relative\"` or `\"absolute\"`.";
+          };
+          hiExtension = oneOf [ "hi" "sdh" "cc" ] "hi" "File extension of hearing-impaired subtitles.";
+          m49RegionTags = bool false "Whether to save subtitles with UN M.49 region tags, such as `es-419`.";
+          utf8Encode = bool true "Whether to re-encode downloaded subtitles to UTF-8.";
+          permissions = mkOption {
+            type = types.nullOr (types.strMatching "[0-7]{4}");
+            default = null;
+            example = "0640";
+            description = "File mode to set on downloaded subtitles. `null` leaves it unchanged.";
+          };
+
+          embedded = {
+            strmSupport = bool false "Whether to read embedded tracks from the stream URLs in `.strm` files.";
+            treatAsDownloaded = bool true "Whether embedded subtitles count as downloaded.";
+            parser = oneOf [
+              "ffprobe"
+              "mediainfo"
+            ] "ffprobe" "Parser for embedded subtitles. `\"mediainfo\"` needs mediainfo installed.";
+            ignorePgs = bool false "Whether to ignore embedded PGS subtitles.";
+            ignoreVobSub = bool false "Whether to ignore embedded VobSub subtitles.";
+            ignoreAss = bool false "Whether to ignore embedded ASS subtitles.";
+            showOnlyDesiredLanguages = bool true "Whether to hide embedded subtitles in languages that are not desired.";
+          };
+        };
+
+        search = {
+          upgrading = {
+            enable = bool true "Whether to upgrade subtitles that Bazarr downloaded before.";
+            days = mkOption {
+              type = types.ints.between 0 30;
+              default = 7;
+              description = "Days to go back in history to upgrade subtitles.";
+            };
+            manual = bool true "Whether to also upgrade manually downloaded or translated subtitles.";
+          };
+
+          minimumScore = {
+            episodes = mkOption {
+              type = types.ints.between 0 100;
+              default = 90;
+              description = "Minimum score of episode subtitles that are downloaded automatically.";
+            };
+            movies = mkOption {
+              type = types.ints.between 0 100;
+              default = 70;
+              description = "Minimum score of movie subtitles that are downloaded automatically.";
+            };
+          };
+
+          performance = {
+            adaptiveSearching = {
+              enable = bool true "Whether to skip providers for subtitles that were searched recently.";
+              delay = oneOf [
+                "1w"
+                "2w"
+                "3w"
+                "4w"
+              ] "3w" "Time from the first search until adaptive searching starts.";
+              delta = oneOf [ "3d" "1w" "2w" "3w" "4w" ] "1w" "Time between searches in adaptive searching.";
+            };
+            searchProvidersSimultaneously = bool true "Whether to search all enabled providers at once.";
+            skipHashing = bool false "Whether to skip hashing video files, which keeps sleeping disks asleep but can lower scores.";
+          };
+        };
+
+        processing = {
+          whisperFallback = {
+            automated = bool false "Whether to use Whisper as fallback for automated searches.";
+            singleSeries = bool false "Whether to use Whisper as fallback for single series searches.";
+            imports = bool false "Whether to use Whisper as fallback for searches triggered by imports.";
+          };
+
+          subZero = {
+            hearingImpaired = bool false "Whether to remove text meant for hearing-impaired people.";
+            removeTags = bool false "Whether to remove style tags, such as font, bold and color.";
+            removeEmoji = bool false "Whether to remove emoji.";
+            ocrFixes = bool false "Whether to fix issues from converting bitmap subtitles to text.";
+            commonFixes = bool false "Whether to fix common, whitespace and punctuation issues.";
+            fixUppercase = bool false "Whether to make all-uppercase subtitles readable.";
+            reverseRtl = bool false "Whether to reverse punctuation in right-to-left subtitles.";
+            color = mkOption {
+              type = types.nullOr (
+                types.enum [
+                  "white"
+                  "light-gray"
+                  "red"
+                  "green"
+                  "yellow"
+                  "blue"
+                  "magenta"
+                  "cyan"
+                  "black"
+                  "dark-red"
+                  "dark-green"
+                  "dark-yellow"
+                  "dark-blue"
+                  "dark-magenta"
+                  "dark-cyan"
+                  "dark-grey"
+                ]
+              );
+              default = null;
+              description = "Color to add to subtitles, for players that support color tags. `null` adds none.";
+            };
+          };
+
+          audioSync = {
+            enable = bool false "Whether to synchronize subtitles with the audio after downloading them.";
+            concurrentSyncs = mkOption {
+              type = types.ints.positive;
+              default = 1;
+              description = "Maximum number of synchronizations at the same time.";
+            };
+            engine = oneOf [ "ffsubsync" "lapse" ] "ffsubsync" "Synchronization engine.";
+            lapseUrl = mkOption {
+              type = types.str;
+              default = "";
+              description = "URL of a LAPSE container. When set, `lapsePath` is not used.";
+            };
+            lapsePath = mkOption {
+              type = types.str;
+              default = "";
+              description = "Path of the LAPSE executable. `\"\"` looks for it in `PATH`.";
+            };
+            seriesThreshold = threshold "Only synchronize episode subtitles with a score at or below this.";
+            moviesThreshold = threshold "Only synchronize movie subtitles with a score at or below this.";
+            excludedProviders = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "opensubtitlescom" ];
+              description = "Providers whose subtitles are not synchronized automatically.";
+            };
+            # excludedLanguages: subsync.checker.blacklisted_languages not used yet by Bazarr
+
+            reference = oneOf [
+              "subtitles"
+              "audio"
+            ] "subtitles" "Whether to synchronize to the embedded subtitles or the audio track.";
+            useOriginalLanguage = bool false "Whether manual synchronization uses the audio track in the original language.";
+            autoUseOriginalLanguage = bool false "Whether automatic synchronization uses the audio track in the original language.";
+            doNotFixFramerate = bool true "Whether to leave framerate mismatches unfixed.";
+            goldenSectionSearch = bool true "Whether to search for the best framerate ratio with golden-section search.";
+            maxFramerateDeviation = oneOf [
+              0.05
+              0.1
+              0.15
+              0.2
+              0.3
+            ] 0.1 "Maximum framerate deviation of a synchronization.";
+
+            qualityChecks = {
+              minScore = oneOf [
+                0.0
+                0.1
+                0.2
+                0.3
+                0.4
+                0.5
+                0.6
+                0.7
+                0.8
+                0.9
+                1.0
+              ] 0.0 "Minimum alignment score of a synchronization.";
+              maxOffsetSeconds = oneOf [
+                5
+                10
+                15
+                20
+                30
+                45
+                60
+                120
+                300
+                600
+              ] 30 "Maximum offset of a synchronization, in seconds.";
+              maxSegmentOffsetSeconds = oneOf [
+                60
+                120
+                300
+                600
+              ] 60 "Maximum offset of any subtitle segment, in seconds.";
+              debug = bool false "Whether to create a debug file next to the media instead of synchronizing.";
+            };
+          };
+
+          postProcessing = {
+            enable = bool false "Whether to run `command` after downloading a subtitle.";
+            command = mkOption {
+              type = types.str;
+              default = "";
+              description = "Post-processing command.";
+            };
+            seriesThreshold = threshold "Only post-process episode subtitles with a score below this.";
+            moviesThreshold = threshold "Only post-process movie subtitles with a score below this.";
+          };
+        };
+      };
+
     notifications = {
       silentForManualActions = mkOption {
         type = types.bool;

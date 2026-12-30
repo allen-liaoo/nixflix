@@ -95,6 +95,20 @@ in
         inherit (cfg.languages.profiles) defaultProfiles tagBasedSelection;
         inherit (cfg.application) scheduler;
         inherit (cfg.application.maintenance) logging;
+        inherit (cfg.subtitles) files search processing;
+        inherit (processing) subZero audioSync postProcessing;
+        # Bazarr stores the Sub-Zero mods it applies as one comma-separated string
+        subzeroMods = attrValues (
+          filterAttrs (option: _: subZero.${option}) {
+            hearingImpaired = "remove_HI";
+            removeTags = "remove_tags";
+            removeEmoji = "emoji";
+            ocrFixes = "OCR_fixes";
+            commonFixes = "common";
+            fixUppercase = "fix_uppercase";
+            reverseRtl = "reverse_rtl";
+          }
+        );
         # Disk indexing of episodes or movies, in the sonarr or radarr section
         diskIndexing = indexing: {
           full_update = mkDefault indexing.frequency;
@@ -133,6 +147,48 @@ in
           serie_tag_enabled = mkDefault tagBasedSelection.series;
           movie_tag_enabled = mkDefault tagBasedSelection.movies;
           remove_profile_tags = mkDefault tagBasedSelection.removeProfileTags;
+          subfolder = mkDefault files.folder;
+          subfolder_custom = mkDefault files.customFolder;
+          hi_extension = mkDefault files.hiExtension;
+          use_m49_language_tag = mkDefault files.m49RegionTags;
+          utf8_encode = mkDefault files.utf8Encode;
+          chmod_enabled = mkDefault (files.permissions != null);
+          chmod = mkIf (files.permissions != null) (mkDefault files.permissions);
+          enable_strm_support = mkDefault files.embedded.strmSupport;
+          use_embedded_subs = mkDefault files.embedded.treatAsDownloaded;
+          embedded_subtitles_parser = mkDefault files.embedded.parser;
+          ignore_pgs_subs = mkDefault files.embedded.ignorePgs;
+          ignore_vobsub_subs = mkDefault files.embedded.ignoreVobSub;
+          ignore_ass_subs = mkDefault files.embedded.ignoreAss;
+          embedded_subs_show_desired = mkDefault files.embedded.showOnlyDesiredLanguages;
+          upgrade_subs = mkDefault search.upgrading.enable;
+          days_to_upgrade_subs = mkDefault search.upgrading.days;
+          upgrade_manual = mkDefault search.upgrading.manual;
+          minimum_score = mkDefault search.minimumScore.episodes;
+          minimum_score_movie = mkDefault search.minimumScore.movies;
+          adaptive_searching = mkDefault search.performance.adaptiveSearching.enable;
+          adaptive_searching_delay = mkDefault search.performance.adaptiveSearching.delay;
+          adaptive_searching_delta = mkDefault search.performance.adaptiveSearching.delta;
+          multithreading = mkDefault search.performance.searchProvidersSimultaneously;
+          skip_hashing = mkDefault search.performance.skipHashing;
+          use_whisper_fallback = mkDefault processing.whisperFallback.automated;
+          use_whisper_fallback_series = mkDefault processing.whisperFallback.singleSeries;
+          use_whisper_fallback_on_import = mkDefault processing.whisperFallback.imports;
+          subzero_mods = mkDefault (
+            concatStringsSep "," (
+              subzeroMods ++ optional (subZero.color != null) "color(name=${subZero.color})"
+            )
+          );
+          use_postprocessing = mkDefault postProcessing.enable;
+          postprocessing_cmd = mkDefault postProcessing.command;
+          use_postprocessing_threshold = mkDefault (postProcessing.seriesThreshold != null);
+          postprocessing_threshold = mkIf (postProcessing.seriesThreshold != null) (
+            mkDefault postProcessing.seriesThreshold
+          );
+          use_postprocessing_threshold_movie = mkDefault (postProcessing.moviesThreshold != null);
+          postprocessing_threshold_movie = mkIf (postProcessing.moviesThreshold != null) (
+            mkDefault postProcessing.moviesThreshold
+          );
           page_size = mkDefault cfg.application.ui.listView.pageSize;
           theme = mkDefault cfg.application.ui.style.theme;
           show_live_badge = mkDefault cfg.application.ui.badgeDisplay.showLiveBadge;
@@ -180,6 +236,30 @@ in
           frequency = mkDefault scheduler.backups.frequency;
           day = mkDefault scheduler.backups.dayOfWeek;
           hour = mkDefault scheduler.backups.timeOfDay;
+        };
+        subsync = {
+          use_subsync = mkDefault audioSync.enable;
+          concurrent_syncs = mkDefault audioSync.concurrentSyncs;
+          engine = mkDefault audioSync.engine;
+          lapse_url = mkDefault audioSync.lapseUrl;
+          lapse_path = mkDefault audioSync.lapsePath;
+          use_subsync_threshold = mkDefault (audioSync.seriesThreshold != null);
+          subsync_threshold = mkIf (audioSync.seriesThreshold != null) (mkDefault audioSync.seriesThreshold);
+          use_subsync_movie_threshold = mkDefault (audioSync.moviesThreshold != null);
+          subsync_movie_threshold = mkIf (audioSync.moviesThreshold != null) (
+            mkDefault audioSync.moviesThreshold
+          );
+          checker.blacklisted_providers = mkDefault audioSync.excludedProviders;
+          force_audio = mkDefault (audioSync.reference == "audio");
+          use_original_language = mkDefault audioSync.useOriginalLanguage;
+          auto_use_original_language = mkDefault audioSync.autoUseOriginalLanguage;
+          no_fix_framerate = mkDefault audioSync.doNotFixFramerate;
+          gss = mkDefault audioSync.goldenSectionSearch;
+          quality_max_framerate_deviation = mkDefault audioSync.maxFramerateDeviation;
+          quality_min_score = mkDefault audioSync.qualityChecks.minScore;
+          quality_max_offset_seconds = mkDefault audioSync.qualityChecks.maxOffsetSeconds;
+          max_offset_seconds = mkDefault audioSync.qualityChecks.maxSegmentOffsetSeconds;
+          debug = mkDefault audioSync.qualityChecks.debug;
         };
         log = {
           include_filter = mkDefault logging.includeFilter;

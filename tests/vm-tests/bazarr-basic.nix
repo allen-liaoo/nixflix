@@ -69,7 +69,16 @@ pkgs.testers.runNixOSTest {
       # check that Bazarr got every setting nixflix passed
       settings = get("system/settings")
       expected = json.loads(${builtins.toJSON (builtins.toJSON expected)})
+      # The API returns subzero_mods as a list (get_settings in bazarr/app/config.py)
+      mods = expected["general"]["subzero_mods"]
+      expected["general"]["subzero_mods"] = [mod for mod in mods.split(",") if mod]
+
       def matches(value, actual):
+          if isinstance(value, dict):
+              # nixflix may only set some keys of a nested setting
+              return isinstance(actual, dict) and all(
+                  key in actual and matches(item, actual[key]) for key, item in value.items()
+              )
           # Bazarr replaces null with its default, an empty string, in settings
           # that only take strings. Both mean unset.
           return actual == value or (value is None and actual == "")
