@@ -30,7 +30,7 @@ pkgs.testers.runNixOSTest {
         enable = true;
         # Set directly, so the test also covers a value set in settings
         settings.auth.apikey = apiKey;
-        application.general.webhooks.webhookUrl._secret = webhookUrlFile;
+        application.general.webhooks.url._secret = webhookUrlFile;
         languages = {
           selection.filter = [
             "en"

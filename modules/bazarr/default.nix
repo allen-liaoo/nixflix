@@ -30,8 +30,16 @@ let
     ];
   secretRefs = secrets.collectSecretRefsRec [ ] cfg.settings;
 
+  # The name and the fields of the option chosen in a union (types.attrTag),
+  # or null and {} when it is null
+  choiceOf = union: if union == null then null else head (attrNames union);
+  fieldsOf = union: if union == null then { } else union.${choiceOf union};
+
+  inherit (cfg.application.general.security) authentication;
+  login = fieldsOf authentication;
+
   # oidc client secret is a file path
-  oidcClientSecret = cfg.application.general.security.oidc.clientSecret;
+  oidcClientSecret = if choiceOf authentication == "oidc" then login.clientSecret else null;
   oidcClientCredential = "oidc_client_secret_file";
   oidcClientSecretSource =
     if secrets.isSecretRef oidcClientSecret then
@@ -97,6 +105,9 @@ in
         inherit (cfg.application.maintenance) logging;
         inherit (cfg.subtitles) files search processing;
         inherit (processing) subZero audioSync postProcessing;
+        proxy = fieldsOf general.proxy;
+        webhook = if general.webhooks == null then { } else general.webhooks;
+        postProcess = if postProcessing == null then { } else postProcessing;
         # Bazarr stores the Sub-Zero mods it applies as one comma-separated string
         subzeroMods = attrValues (
           filterAttrs (option: _: subZero.${option}) {
@@ -127,14 +138,10 @@ in
           hostname = mkIf (general.host.hostname != null) (mkDefault general.host.hostname);
           trusted_proxy = mkDefault general.security.trustedNetworks;
           concurrent_jobs = mkIf (general.jobsManager.jobs != null) (mkDefault general.jobsManager.jobs);
-          use_external_webhook = mkDefault general.webhooks.enableExternalWebhook;
-          external_webhook_url = mkDefault general.webhooks.webhookUrl;
-          external_webhook_username = mkIf (general.webhooks.username != null) (
-            mkDefault general.webhooks.username
-          );
-          external_webhook_password = mkIf (general.webhooks.password != null) (
-            mkDefault general.webhooks.password
-          );
+          use_external_webhook = mkDefault (general.webhooks != null);
+          external_webhook_url = mkDefault (webhook.url or "");
+          external_webhook_username = mkIf ((webhook.username or null) != null) (mkDefault webhook.username);
+          external_webhook_password = mkIf ((webhook.password or null) != null) (mkDefault webhook.password);
           single_language = mkDefault selection.singleLanguage;
           parse_embedded_audio_track = mkDefault selection.deepAnalyzeMedia;
           default_und_audio_lang = mkDefault selection.unknownAudioLanguage;
@@ -147,8 +154,8 @@ in
           serie_tag_enabled = mkDefault tagBasedSelection.series;
           movie_tag_enabled = mkDefault tagBasedSelection.movies;
           remove_profile_tags = mkDefault tagBasedSelection.removeProfileTags;
-          subfolder = mkDefault files.folder;
-          subfolder_custom = mkDefault files.customFolder;
+          subfolder = mkDefault (choiceOf files.folder);
+          subfolder_custom = mkDefault ((fieldsOf files.folder).path or "");
           hi_extension = mkDefault files.hiExtension;
           use_m49_language_tag = mkDefault files.m49RegionTags;
           utf8_encode = mkDefault files.utf8Encode;
@@ -179,15 +186,15 @@ in
               subzeroMods ++ optional (subZero.color != null) "color(name=${subZero.color})"
             )
           );
-          use_postprocessing = mkDefault postProcessing.enable;
-          postprocessing_cmd = mkDefault postProcessing.command;
-          use_postprocessing_threshold = mkDefault (postProcessing.seriesThreshold != null);
-          postprocessing_threshold = mkIf (postProcessing.seriesThreshold != null) (
-            mkDefault postProcessing.seriesThreshold
+          use_postprocessing = mkDefault (postProcessing != null);
+          postprocessing_cmd = mkDefault (postProcess.command or "");
+          use_postprocessing_threshold = mkDefault ((postProcess.seriesThreshold or null) != null);
+          postprocessing_threshold = mkIf ((postProcess.seriesThreshold or null) != null) (
+            mkDefault postProcess.seriesThreshold
           );
-          use_postprocessing_threshold_movie = mkDefault (postProcessing.moviesThreshold != null);
-          postprocessing_threshold_movie = mkIf (postProcessing.moviesThreshold != null) (
-            mkDefault postProcessing.moviesThreshold
+          use_postprocessing_threshold_movie = mkDefault ((postProcess.moviesThreshold or null) != null);
+          postprocessing_threshold_movie = mkIf ((postProcess.moviesThreshold or null) != null) (
+            mkDefault postProcess.moviesThreshold
           );
           page_size = mkDefault cfg.application.ui.listView.pageSize;
           theme = mkDefault cfg.application.ui.style.theme;
@@ -200,27 +207,32 @@ in
           notify_if_nothing_is_missing_for_signalr_event = mkDefault cfg.notifications.notifyWhenNoMissingSubtitles;
         };
         auth = {
-          type = mkDefault general.security.authentication;
+          type = mkDefault (choiceOf authentication);
           apikey = mkDefault general.security.apiKey;
-          username = mkDefault general.security.username;
-          password = mkDefault general.security.password;
+          username = mkDefault (login.username or null);
+          password = mkDefault (login.password or null);
           allow_iframe_embedding = mkDefault general.security.allowIframeEmbedding;
-          oidc_issuer = mkDefault general.security.oidc.issuer;
-          oidc_client_id = mkDefault general.security.oidc.clientId;
+          oidc_issuer = mkDefault (login.issuer or "");
+          oidc_client_id = mkDefault (login.clientId or "");
           oidc_client_secret_file = mkDefault (
             optionalString (oidcClientSecret != null) "/run/credentials/bazarr.service/${oidcClientCredential}"
           );
-          oidc_redirect_uri = mkDefault general.security.oidc.redirectUri;
-          oidc_allowed_subjects = mkDefault general.security.oidc.allowedSubjects;
+          oidc_redirect_uri = mkDefault (login.redirectUri or "");
+          oidc_allowed_subjects = mkDefault (login.allowedSubjects or [ ]);
         };
         proxy = {
-          type = mkDefault general.proxy.type;
-          url = mkDefault general.proxy.host;
+          type = mkDefault (choiceOf general.proxy);
+          url = mkDefault (proxy.host or "");
           # "" is Bazarr's default, as it only uses the port with a type
-          port = mkDefault (if general.proxy.port == null then "" else general.proxy.port);
-          username = mkDefault general.proxy.username;
-          password = mkDefault general.proxy.password;
-          exclude = mkDefault general.proxy.ignoredAddresses;
+          port = mkDefault (proxy.port or "");
+          username = mkDefault (proxy.username or "");
+          password = mkDefault (proxy.password or "");
+          exclude = mkDefault (
+            proxy.ignoredAddresses or [
+              "localhost"
+              "127.0.0.1"
+            ]
+          );
         };
         cors.enabled = mkDefault general.security.corsHeader;
         analytics.enabled = mkDefault general.analytics.enable;
@@ -240,9 +252,9 @@ in
         subsync = {
           use_subsync = mkDefault audioSync.enable;
           concurrent_syncs = mkDefault audioSync.concurrentSyncs;
-          engine = mkDefault audioSync.engine;
-          lapse_url = mkDefault audioSync.lapseUrl;
-          lapse_path = mkDefault audioSync.lapsePath;
+          engine = mkDefault (choiceOf audioSync.engine);
+          lapse_url = mkDefault ((fieldsOf audioSync.engine).url or "");
+          lapse_path = mkDefault ((fieldsOf audioSync.engine).path or "");
           use_subsync_threshold = mkDefault (audioSync.seriesThreshold != null);
           subsync_threshold = mkIf (audioSync.seriesThreshold != null) (mkDefault audioSync.seriesThreshold);
           use_subsync_movie_threshold = mkDefault (audioSync.moviesThreshold != null);
@@ -269,50 +281,7 @@ in
         };
       };
 
-    assertions =
-      let
-        inherit (cfg.settings) auth proxy;
-        security = "nixflix.bazarr.application.general.security";
-        isSet = value: value != null && value != "";
-        oidc = auth.type == "oidc";
-        needs = what: "${security}.authentication is \"${toString auth.type}\", which needs ${what}.";
-      in
-      [
-        {
-          assertion =
-            elem auth.type [
-              "basic"
-              "form"
-            ]
-            -> isSet auth.username && isSet auth.password;
-          message = needs "${security}.username and ${security}.password, or nobody can log in";
-        }
-        {
-          assertion = oidc -> isSet auth.oidc_issuer;
-          message = needs "${security}.oidc.issuer";
-        }
-        {
-          assertion = oidc -> isSet auth.oidc_client_id;
-          message = needs "${security}.oidc.clientId";
-        }
-        {
-          assertion = oidc -> isSet auth.oidc_redirect_uri;
-          message = needs "${security}.oidc.redirectUri";
-        }
-        {
-          assertion =
-            oidc
-            ->
-              auth.oidc_allowed_subjects != [ ]
-              && all (subject: isString subject && trim subject != "") auth.oidc_allowed_subjects;
-          message = needs "at least one ${security}.oidc.allowedSubjects";
-        }
-        {
-          assertion = proxy.type != null -> isSet proxy.url && isSet proxy.port;
-          message = "nixflix.bazarr.application.general.proxy.type is \"${toString proxy.type}\", which needs proxy.host and proxy.port.";
-        }
-      ]
-      ++ languageMappings.assertions "nixflix.bazarr.languages.mappings" cfg.languages.mappings;
+    assertions = languageMappings.assertions "nixflix.bazarr.languages.mappings" cfg.languages.mappings;
 
     users.users.${cfg.user} = {
       inherit (cfg) group;

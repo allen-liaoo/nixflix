@@ -109,24 +109,104 @@ in
         };
 
         security = {
-          authentication = enumOpt [ "basic" "form" "oidc" ] null ''
-            How Bazarr's web UI asks users to log in:
+          authentication =
+            let
+              credentials = types.submodule {
+                options = {
+                  username = secrets.mkSecretOption {
+                    type = types.nonEmptyStr;
+                    description = "Username for Bazarr.";
+                  };
+                  password = secrets.mkSecretOption {
+                    type = types.nonEmptyStr;
+                    description = ''
+                      Password hash for Bazarr web UI login.
+                      Nixflix does not hash this value; supply a salted PBKDF2 hash in the
+                      format Bazarr stores (`pbkdf2:sha256:600000$<salt>$<hash>`).
 
-            - `null`: no login. Anyone who can reach the web UI can use it, and
-              the page also gives them the API key.
-            - `"basic"`: HTTP basic authentication (the browser's login prompt).
-            - `"form"`: Bazarr's own login page.
-            - `"oidc"`: single sign-on through an OpenID Connect provider,
-              configured with `security.oidc`. It turns off password login,
-              but the API key still works.
+                      You can generate a hash with:
+                      ```bash
+                      nix run nixpkgs#python3 -- -c 'import getpass, hashlib, secrets; pw = getpass.getpass().encode(); salt = secrets.token_hex(8); print("pbkdf2:sha256:600000$" + salt + "$" + hashlib.pbkdf2_hmac("sha256", pw, salt.encode(), 600000).hex())'
+                      ```
 
-            `"basic"` and `"form"` need `security.username` and
-            `security.password`. Bazarr only enforces this when settings are
-            saved in its web UI, not at startup, so without them nobody can log
-            in.
+                      Or set the password once in Bazarr's web UI and copy `auth.password`
+                      from `config.yaml`.
+                    '';
+                  };
+                };
+              };
+              oidc = types.submodule {
+                options = {
+                  issuer = mkOption {
+                    type = types.nonEmptyStr;
+                    example = "https://auth.example.com";
+                    description = "Issuer URL.";
+                  };
+                  clientId = secrets.mkSecretOption {
+                    type = types.nonEmptyStr;
+                    description = "Client ID.";
+                  };
+                  clientSecret = secrets.mkSecretOption {
+                    default = null;
+                    nullable = true;
+                    description = "Client secret. `null` for a public client.";
+                  };
+                  redirectUri = mkOption {
+                    type = types.nonEmptyStr;
+                    example = "https://bazarr.example.com/auth/oidc/callback";
+                    description = ''
+                      Redirect URI: Bazarr's public HTTPS URL, including `host.baseUrl`,
+                      followed by `/auth/oidc/callback`.
+                    '';
+                  };
+                  allowedSubjects = mkOption {
+                    type = types.nonEmptyListOf types.nonEmptyStr;
+                    example = [ "248289761001" ];
+                    description = ''
+                      Subject (`sub`) values of the accounts that may log in, each with
+                      full administrator access.
+                    '';
+                  };
+                };
+              };
+            in
+            mkOption {
+              type = types.nullOr (
+                types.attrTag {
+                  basic = mkOption {
+                    type = credentials;
+                    description = "HTTP basic authentication (the browser's login prompt).";
+                  };
+                  form = mkOption {
+                    type = credentials;
+                    description = "Bazarr's own login page.";
+                  };
+                  oidc = mkOption {
+                    type = oidc;
+                    description = ''
+                      Single sign-on through an OpenID Connect provider. It turns off
+                      password login, but the API key still works.
+                    '';
+                  };
+                }
+              );
+              default = null;
+              example = literalExpression ''
+                {
+                  form = {
+                    username = "admin";
+                    password._secret = "/run/secrets/bazarr-password";
+                  };
+                }
+              '';
+              description = ''
+                How Bazarr's web UI asks users to log in. `null` for no login:
+                anyone who can reach the web UI can use it, and the page also gives
+                them the API key.
 
-            The API always requires `security.apiKey`, whatever this is set to.
-          '';
+                The API always requires `security.apiKey`, whatever this is set to.
+              '';
+            };
           apiKey = secrets.mkSecretOption {
             default = null;
             description = ''
@@ -137,30 +217,6 @@ in
               ```
             '';
           };
-          username = secrets.mkSecretOption {
-            default = null;
-            nullable = true;
-            description = ''
-              Username for Bazarr
-            '';
-          };
-          password = secrets.mkSecretOption {
-            default = null;
-            nullable = true;
-            description = ''
-              Password hash for Bazarr web UI login.
-              Nixflix does not hash this value; supply a salted PBKDF2 hash in the
-              format Bazarr stores (`pbkdf2:sha256:600000$<salt>$<hash>`).
-
-              You can generate a hash with:
-              ```bash
-              nix run nixpkgs#python3 -- -c 'import getpass, hashlib, secrets; pw = getpass.getpass().encode(); salt = secrets.token_hex(8); print("pbkdf2:sha256:600000$" + salt + "$" + hashlib.pbkdf2_hmac("sha256", pw, salt.encode(), 600000).hex())'
-              ```
-
-              Or set the password once in Bazarr's web UI and copy `auth.password`
-              from `config.yaml`.
-            '';
-          };
           corsHeader = boolOpt false ''
             Whether to send CORS headers, so other sites can use the API.
           '';
@@ -168,47 +224,6 @@ in
             Whether login keeps working when Bazarr is embedded in another
             site. Weakens protection against cross-site request forgery.
           '';
-          oidc = {
-            issuer = mkOption {
-              type = types.str;
-              default = "";
-              example = "https://auth.example.com";
-              description = ''
-                Issuer URL.
-              '';
-            };
-            clientId = secrets.mkSecretOption {
-              default = "";
-              description = ''
-                Client ID.
-              '';
-            };
-            clientSecret = secrets.mkSecretOption {
-              default = null;
-              nullable = true;
-              description = ''
-                Client secret. `null` for a public client.
-              '';
-            };
-            redirectUri = mkOption {
-              type = types.str;
-              default = "";
-              example = "https://bazarr.example.com/auth/oidc/callback";
-              description = ''
-                Redirect URI: Bazarr's public HTTPS URL, including `host.baseUrl`,
-                followed by `/auth/oidc/callback`.
-              '';
-            };
-            allowedSubjects = mkOption {
-              type = types.listOf types.str;
-              default = [ ];
-              example = [ "248289761001" ];
-              description = ''
-                Subject (`sub`) values of the accounts that may log in, each with
-                full administrator access. Required for `"oidc"`.
-              '';
-            };
-          };
           trustedNetworks = mkOption {
             type = types.listOf types.str;
             default = [ ];
@@ -234,79 +249,94 @@ in
           };
         };
 
-        webhooks = {
-          enableExternalWebhook = boolOpt false ''
-            Whether to call `webhooks.webhookUrl` after subtitles are added or
-            deleted.
+        webhooks = mkOption {
+          type = types.nullOr (
+            types.submodule {
+              options = {
+                url = secrets.mkSecretOption {
+                  type = types.nonEmptyStr;
+                  example = "http://localhost:2875/triggers/bazarr";
+                  description = "Webhook URL.";
+                };
+                username = secrets.mkSecretOption {
+                  default = null;
+                  nullable = true;
+                  description = "Webhook username. `null` leaves it to Bazarr and the web UI.";
+                };
+                password = secrets.mkSecretOption {
+                  default = null;
+                  nullable = true;
+                  description = "Webhook password. `null` leaves it to Bazarr and the web UI.";
+                };
+              };
+            }
+          );
+          default = null;
+          description = ''
+            A webhook to call after subtitles are added or deleted. `null` for
+            none.
           '';
-          webhookUrl = secrets.mkSecretOption {
-            default = "";
-            example = "http://localhost:2875/triggers/bazarr";
-            description = ''
-              Webhook URL.
-            '';
-          };
-          username = secrets.mkSecretOption {
-            default = null;
-            nullable = true;
-            description = ''
-              Webhook username. `null` leaves it to Bazarr and the web UI.
-            '';
-          };
-          password = secrets.mkSecretOption {
-            default = null;
-            nullable = true;
-            description = ''
-              Webhook password. `null` leaves it to Bazarr and the web UI.
-            '';
-          };
         };
 
-        proxy = {
-          type = enumOpt [ "http" "socks5" "socks5h" ] null ''
-            Proxy for Bazarr's outgoing requests.
-          '';
-          host = mkOption {
-            type = types.str;
-            default = "";
-            example = "proxy.example.com";
-            description = ''
-              Proxy host.
-            '';
-          };
-          port = mkOption {
-            type = types.nullOr types.port;
+        proxy =
+          let
+            proxy = mkOption {
+              type = types.submodule {
+                options = {
+                  host = mkOption {
+                    type = types.nonEmptyStr;
+                    example = "proxy.example.com";
+                    description = "Proxy host.";
+                  };
+                  port = mkOption {
+                    type = types.port;
+                    example = 8080;
+                    description = "Proxy port.";
+                  };
+                  username = secrets.mkSecretOption {
+                    default = "";
+                    description = "Proxy username. Only used together with `password`.";
+                  };
+                  password = secrets.mkSecretOption {
+                    default = "";
+                    description = "Proxy password. Only used together with `username`.";
+                  };
+                  ignoredAddresses = mkOption {
+                    type = types.listOf types.str;
+                    default = [
+                      "localhost"
+                      "127.0.0.1"
+                    ];
+                    description = ''
+                      Domains or IP addresses that bypass the proxy. `".example.com"`
+                      includes its subdomains. Wildcards, regular expressions and CIDR
+                      are not supported.
+                    '';
+                  };
+                };
+              };
+              description = "A proxy of this kind.";
+            };
+          in
+          mkOption {
+            type = types.nullOr (
+              types.attrTag {
+                http = proxy;
+                socks5 = proxy;
+                socks5h = proxy;
+              }
+            );
             default = null;
-            example = 8080;
-            description = ''
-              Proxy port.
+            example = literalExpression ''
+              {
+                socks5 = {
+                  host = "proxy.example.com";
+                  port = 1080;
+                };
+              }
             '';
+            description = "Proxy for Bazarr's outgoing requests. `null` for none.";
           };
-          username = secrets.mkSecretOption {
-            default = "";
-            description = ''
-              Proxy username. Only used together with `proxy.password`.
-            '';
-          };
-          password = secrets.mkSecretOption {
-            default = "";
-            description = ''
-              Proxy password. Only used together with `proxy.username`.
-            '';
-          };
-          ignoredAddresses = mkOption {
-            type = types.listOf types.str;
-            default = [
-              "localhost"
-              "127.0.0.1"
-            ];
-            description = ''
-              Domains or IP addresses that bypass the proxy. `".example.com"`
-              includes its subdomains. Wildcards, regular expressions and CIDR
-              are not supported.
-            '';
-          };
-        };
 
         analytics = {
           enable = boolOpt false ''
@@ -587,13 +617,33 @@ in
       {
         files = {
           folder =
-            enumOpt [ "current" "relative" "absolute" ] "current"
-              "Where subtitles are saved: next to the media file, or in `customFolder`, relative to it or absolute.";
-          customFolder = mkOption {
-            type = types.str;
-            default = "";
-            description = "Subtitle folder when `folder` is `\"relative\"` or `\"absolute\"`.";
-          };
+            let
+              folder =
+                description:
+                mkOption {
+                  type = types.submodule {
+                    options.path = mkOption {
+                      type = types.nonEmptyStr;
+                      example = "subs";
+                      description = "Subtitle folder.";
+                    };
+                  };
+                  inherit description;
+                };
+            in
+            mkOption {
+              type = types.attrTag {
+                current = mkOption {
+                  type = types.submodule { };
+                  description = "Next to the media file.";
+                };
+                relative = folder "A folder relative to the media file.";
+                absolute = folder "An absolute folder.";
+              };
+              default.current = { };
+              example = literalExpression "{ relative.path = \"subs\"; }";
+              description = "Where subtitles are saved.";
+            };
           hiExtension = enumOpt [ "hi" "sdh" "cc" ] "hi" "File extension of hearing-impaired subtitles.";
           m49RegionTags = boolOpt false "Whether to save subtitles with UN M.49 region tags, such as `es-419`.";
           utf8Encode = boolOpt true "Whether to re-encode downloaded subtitles to UTF-8.";
@@ -700,16 +750,33 @@ in
               default = 1;
               description = "Maximum number of synchronizations at the same time.";
             };
-            engine = enumOpt [ "ffsubsync" "lapse" ] "ffsubsync" "Synchronization engine.";
-            lapseUrl = mkOption {
-              type = types.str;
-              default = "";
-              description = "URL of a LAPSE container. When set, `lapsePath` is not used.";
-            };
-            lapsePath = mkOption {
-              type = types.str;
-              default = "";
-              description = "Path of the LAPSE executable. `\"\"` looks for it in `PATH`.";
+            engine = mkOption {
+              type = types.attrTag {
+                ffsubsync = mkOption {
+                  type = types.submodule { };
+                  description = "ffsubsync.";
+                };
+                lapse = mkOption {
+                  type = types.submodule {
+                    options = {
+                      url = mkOption {
+                        type = types.str;
+                        default = "";
+                        description = "URL of a LAPSE container. When set, `path` is not used.";
+                      };
+                      path = mkOption {
+                        type = types.str;
+                        default = "";
+                        description = "Path of the LAPSE executable. `\"\"` looks for it in `PATH`.";
+                      };
+                    };
+                  };
+                  description = "LAPSE.";
+                };
+              };
+              default.ffsubsync = { };
+              example = literalExpression "{ lapse.url = \"http://lapse:8080\"; }";
+              description = "Synchronization engine, for automatic and manual synchronization.";
             };
             seriesThreshold = threshold "Only synchronize episode subtitles with a score at or below this.";
             moviesThreshold = threshold "Only synchronize movie subtitles with a score at or below this.";
@@ -773,15 +840,21 @@ in
             };
           };
 
-          postProcessing = {
-            enable = boolOpt false "Whether to run `command` after downloading a subtitle.";
-            command = mkOption {
-              type = types.str;
-              default = "";
-              description = "Post-processing command.";
-            };
-            seriesThreshold = threshold "Only post-process episode subtitles with a score below this.";
-            moviesThreshold = threshold "Only post-process movie subtitles with a score below this.";
+          postProcessing = mkOption {
+            type = types.nullOr (
+              types.submodule {
+                options = {
+                  command = mkOption {
+                    type = types.nonEmptyStr;
+                    description = "Post-processing command.";
+                  };
+                  seriesThreshold = threshold "Only post-process episode subtitles with a score below this.";
+                  moviesThreshold = threshold "Only post-process movie subtitles with a score below this.";
+                };
+              }
+            );
+            default = null;
+            description = "A command to run after downloading a subtitle. `null` for none.";
           };
         };
       };
