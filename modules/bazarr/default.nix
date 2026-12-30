@@ -10,6 +10,7 @@ let
   secrets = import ../../lib/secrets { inherit lib; };
   cfg = config.nixflix.bazarr;
   ready = import ../../lib/readyTargets.nix { app = "bazarr"; };
+  languageMappings = import ./languageMappingType.nix { inherit lib; };
   isSecretRef = x: x != null && secrets.isSecretRef x;
   toEnvVarName = path: "DYNACONF_${toCredName path}";
   toCredName = path: concatMapStringsSep "__" toString path;
@@ -28,7 +29,19 @@ let
       listToAttrs
     ];
   secretRefs = secrets.collectSecretRefsRec [ ] cfg.settings;
-  needsStartWrapper = secretRefs != [ ];
+
+  # oidc client secret is a file path
+  oidcClientSecret = cfg.application.general.security.oidc.clientSecret;
+  oidcClientCredential = "oidc_client_secret_file";
+  oidcClientSecretSource =
+    if secrets.isSecretRef oidcClientSecret then
+      toString oidcClientSecret._secret
+    else
+      pkgs.writeText "bazarr-oidc-client-secret" oidcClientSecret;
+
+  credentials =
+    map (ref: "${toCredName ref.path}:${ref.file}") secretRefs
+    ++ optional (oidcClientSecret != null) "${oidcClientCredential}:${oidcClientSecretSource}";
 
   # Bazarr resets settings that fail validation to their defaults and only
   # logs it, so the start script runs this first to fail on a bad Nix value.
@@ -65,6 +78,7 @@ let
   secretEnvVars = map mkSecretEnvVar (
     attrValues (groupBy (ref: toCredName (envPathOf ref.path)) secretRefs)
   );
+
 in
 {
   imports = [
@@ -74,6 +88,110 @@ in
   ];
 
   config = mkIf (config.nixflix.enable && cfg.enable) {
+    nixflix.bazarr.settings =
+      let
+        general = cfg.application.general;
+        inherit (cfg.languages) selection defaultProfile;
+      in
+      {
+        general = {
+          ip = mkDefault general.host.bindAddress;
+          port = mkDefault general.host.port;
+          allowed_hosts = mkDefault general.host.allowedHosts;
+          base_url = mkDefault general.host.baseUrl;
+          instance_name = mkDefault general.host.instanceName;
+          hostname = mkIf (general.host.hostname != null) (mkDefault general.host.hostname);
+          trusted_proxy = mkDefault general.security.trustedNetworks;
+          concurrent_jobs = mkIf (general.jobsManager.jobs != null) (mkDefault general.jobsManager.jobs);
+          use_external_webhook = mkDefault general.webhooks.enableExternalWebhook;
+          external_webhook_url = mkDefault general.webhooks.webhookUrl;
+          external_webhook_username = mkIf (general.webhooks.username != null) (
+            mkDefault general.webhooks.username
+          );
+          external_webhook_password = mkIf (general.webhooks.password != null) (
+            mkDefault general.webhooks.password
+          );
+          parse_embedded_audio_track = mkDefault selection.deepAnalyzeMedia;
+          default_und_audio_lang = mkDefault selection.unknownAudioLanguage;
+          default_und_embedded_subtitles_lang = mkDefault selection.unknownEmbeddedSubtitlesLanguage;
+          language_equals = mkDefault (languageMappings.toSetting cfg.languages.mappings);
+          # Whether series and movies that Bazarr adds get a default profile.
+          # The profile itself is set through the API in languages/profiles.
+          serie_default_enabled = mkDefault (defaultProfile.series != null);
+          movie_default_enabled = mkDefault (defaultProfile.movies != null);
+        };
+        auth = {
+          type = mkDefault general.security.authentication;
+          apikey = mkDefault general.security.apiKey;
+          username = mkDefault general.security.username;
+          password = mkDefault general.security.password;
+          allow_iframe_embedding = mkDefault general.security.allowIframeEmbedding;
+          oidc_issuer = mkDefault general.security.oidc.issuer;
+          oidc_client_id = mkDefault general.security.oidc.clientId;
+          oidc_client_secret_file = mkDefault (
+            optionalString (oidcClientSecret != null) "/run/credentials/bazarr.service/${oidcClientCredential}"
+          );
+          oidc_redirect_uri = mkDefault general.security.oidc.redirectUri;
+          oidc_allowed_subjects = mkDefault general.security.oidc.allowedSubjects;
+        };
+        proxy = {
+          type = mkDefault general.proxy.type;
+          url = mkDefault general.proxy.host;
+          # "" is Bazarr's default, as it only uses the port with a type
+          port = mkDefault (if general.proxy.port == null then "" else general.proxy.port);
+          username = mkDefault general.proxy.username;
+          password = mkDefault general.proxy.password;
+          exclude = mkDefault general.proxy.ignoredAddresses;
+        };
+        cors.enabled = mkDefault general.security.corsHeader;
+        analytics.enabled = mkDefault general.analytics.enable;
+      };
+
+    assertions =
+      let
+        inherit (cfg.settings) auth proxy;
+        security = "nixflix.bazarr.application.general.security";
+        isSet = value: value != null && value != "";
+        oidc = auth.type == "oidc";
+        needs = what: "${security}.authentication is \"${toString auth.type}\", which needs ${what}.";
+      in
+      [
+        {
+          assertion =
+            elem auth.type [
+              "basic"
+              "form"
+            ]
+            -> isSet auth.username && isSet auth.password;
+          message = needs "${security}.username and ${security}.password, or nobody can log in";
+        }
+        {
+          assertion = oidc -> isSet auth.oidc_issuer;
+          message = needs "${security}.oidc.issuer";
+        }
+        {
+          assertion = oidc -> isSet auth.oidc_client_id;
+          message = needs "${security}.oidc.clientId";
+        }
+        {
+          assertion = oidc -> isSet auth.oidc_redirect_uri;
+          message = needs "${security}.oidc.redirectUri";
+        }
+        {
+          assertion =
+            oidc
+            ->
+              auth.oidc_allowed_subjects != [ ]
+              && all (subject: isString subject && trim subject != "") auth.oidc_allowed_subjects;
+          message = needs "at least one ${security}.oidc.allowedSubjects";
+        }
+        {
+          assertion = proxy.type != null -> isSet proxy.url && isSet proxy.port;
+          message = "nixflix.bazarr.application.general.proxy.type is \"${toString proxy.type}\", which needs proxy.host and proxy.port.";
+        }
+      ]
+      ++ languageMappings.assertions "nixflix.bazarr.languages.mappings" cfg.languages.mappings;
+
     users.users.${cfg.user} = {
       inherit (cfg) group;
       isSystemUser = true;
@@ -167,9 +285,7 @@ in
           "~@resources"
         ];
       }
-      // optionalAttrs needsStartWrapper {
-        LoadCredential = map (ref: "${toCredName ref.path}:${ref.file}") secretRefs;
-      };
+      // optionalAttrs (credentials != [ ]) { LoadCredential = credentials; };
 
       environment = mkBazarrSettingsEnvVars cfg.settings;
       unitConfig.RequiresMountsFor = [ cfg.dataDir ];

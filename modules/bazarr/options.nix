@@ -59,23 +59,57 @@ in
       description = "Directory containing Bazarr state.";
     };
 
-    connectionAddress = network.mkConnectionAddressOption cfg.settings.general.ip;
+    connectionAddress = network.mkConnectionAddressOption (
+      cfg.settings.general.ip or cfg.application.general.host.bindAddress
+    );
 
     application = {
       general = {
         host = {
           bindAddress = network.mkBindAddressOption ''
             Bind address for Bazarr Web UI.
-
-            Sets `nixflix.bazarr.settings.general.ip`.
           '';
           port = mkOption {
             type = types.port;
             default = 6767;
             description = ''
               Port Number
-
-              Sets `nixflix.bazarr.settings.general.port`.
+            '';
+          };
+          allowedHosts = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            example = [
+              "bazarr.lan"
+              ".example.com"
+            ];
+            description = ''
+              Host names Bazarr answers to. `[ ]` accepts any, which leaves it
+              open to DNS rebinding.
+            '';
+          };
+          baseUrl = mkOption {
+            type = types.str;
+            default = "";
+            example = "/bazarr";
+            description = ''
+              Base URL, for a reverse proxy that serves Bazarr under a path.
+            '';
+          };
+          instanceName = mkOption {
+            type = types.str;
+            default = "Bazarr";
+            description = ''
+              Instance name, shown in the browser tab.
+            '';
+          };
+          hostname = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            example = "bazarr.example.com";
+            description = ''
+              Host name or IP address Bazarr is reached at, used for webhook
+              security. `null` leaves it to Bazarr and the web UI.
             '';
           };
         };
@@ -98,7 +132,8 @@ in
               - `"basic"`: HTTP basic authentication (the browser's login prompt).
               - `"form"`: Bazarr's own login page.
               - `"oidc"`: single sign-on through an OpenID Connect provider,
-                configured with the `nixflix.bazarr.settings.auth.oidc_*` settings.
+                configured with `security.oidc`. It turns off password login,
+                but the API key still works.
 
               `"basic"` and `"form"` need `security.username` and
               `security.password`. Bazarr only enforces this when settings are
@@ -106,8 +141,6 @@ in
               in.
 
               The API always requires `security.apiKey`, whatever this is set to.
-
-              Sets `nixflix.bazarr.settings.auth.type`.
             '';
           };
           apiKey = secrets.mkSecretOption {
@@ -118,8 +151,6 @@ in
               ```bash
               openssl rand -hex 16
               ```
-
-              Sets `nixflix.bazarr.settings.auth.apikey`.
             '';
           };
           username = secrets.mkSecretOption {
@@ -127,8 +158,6 @@ in
             nullable = true;
             description = ''
               Username for Bazarr
-
-              Sets `nixflix.bazarr.settings.auth.username`.
             '';
           };
           password = secrets.mkSecretOption {
@@ -146,8 +175,184 @@ in
 
               Or set the password once in Bazarr's web UI and copy `auth.password`
               from `config.yaml`.
+            '';
+          };
+          corsHeader = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Whether to send CORS headers, so other sites can use the API.
+            '';
+          };
+          allowIframeEmbedding = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Whether login keeps working when Bazarr is embedded in another
+              site. Weakens protection against cross-site request forgery.
+            '';
+          };
+          oidc = {
+            issuer = mkOption {
+              type = types.str;
+              default = "";
+              example = "https://auth.example.com";
+              description = ''
+                Issuer URL.
+              '';
+            };
+            clientId = secrets.mkSecretOption {
+              default = "";
+              description = ''
+                Client ID.
+              '';
+            };
+            clientSecret = secrets.mkSecretOption {
+              default = null;
+              nullable = true;
+              description = ''
+                Client secret. `null` for a public client.
+              '';
+            };
+            redirectUri = mkOption {
+              type = types.str;
+              default = "";
+              example = "https://bazarr.example.com/auth/oidc/callback";
+              description = ''
+                Redirect URI: Bazarr's public HTTPS URL, including `host.baseUrl`,
+                followed by `/auth/oidc/callback`.
+              '';
+            };
+            allowedSubjects = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "248289761001" ];
+              description = ''
+                Subject (`sub`) values of the accounts that may log in, each with
+                full administrator access. Required for `"oidc"`.
+              '';
+            };
+          };
+          trustedNetworks = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            example = [
+              "127.0.0.1"
+              "172.17.0.0/16"
+            ];
+            description = ''
+              Addresses or CIDR networks of reverse proxies whose forwarded
+              headers Bazarr trusts.
+            '';
+          };
+        };
 
-              Sets `nixflix.bazarr.settings.auth.password`.
+        jobsManager = {
+          jobs = mkOption {
+            type = types.nullOr (types.ints.between 1 12);
+            default = null;
+            example = 4;
+            description = ''
+              Number of concurrent jobs. `null` leaves it to Bazarr and the web UI.
+            '';
+          };
+        };
+
+        webhooks = {
+          enableExternalWebhook = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Whether to call `webhooks.webhookUrl` after subtitles are added or
+              deleted.
+            '';
+          };
+          webhookUrl = secrets.mkSecretOption {
+            default = "";
+            example = "http://localhost:2875/triggers/bazarr";
+            description = ''
+              Webhook URL.
+            '';
+          };
+          username = secrets.mkSecretOption {
+            default = null;
+            nullable = true;
+            description = ''
+              Webhook username. `null` leaves it to Bazarr and the web UI.
+            '';
+          };
+          password = secrets.mkSecretOption {
+            default = null;
+            nullable = true;
+            description = ''
+              Webhook password. `null` leaves it to Bazarr and the web UI.
+            '';
+          };
+        };
+
+        proxy = {
+          type = mkOption {
+            type = types.nullOr (
+              types.enum [
+                "http"
+                "socks5"
+                "socks5h"
+              ]
+            );
+            default = null;
+            description = ''
+              Proxy for Bazarr's outgoing requests.
+            '';
+          };
+          host = mkOption {
+            type = types.str;
+            default = "";
+            example = "proxy.example.com";
+            description = ''
+              Proxy host.
+            '';
+          };
+          port = mkOption {
+            type = types.nullOr types.port;
+            default = null;
+            example = 8080;
+            description = ''
+              Proxy port.
+            '';
+          };
+          username = secrets.mkSecretOption {
+            default = "";
+            description = ''
+              Proxy username. Only used together with `proxy.password`.
+            '';
+          };
+          password = secrets.mkSecretOption {
+            default = "";
+            description = ''
+              Proxy password. Only used together with `proxy.username`.
+            '';
+          };
+          ignoredAddresses = mkOption {
+            type = types.listOf types.str;
+            default = [
+              "localhost"
+              "127.0.0.1"
+            ];
+            description = ''
+              Domains or IP addresses that bypass the proxy. `".example.com"`
+              includes its subdomains. Wildcards, regular expressions and CIDR
+              are not supported.
+            '';
+          };
+        };
+
+        analytics = {
+          enable = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Whether to send anonymous usage data. Off by default, unlike in
+              Bazarr.
             '';
           };
         };
@@ -163,24 +368,18 @@ in
             Whether to deeply analyze media file to get audio tracks language.
             When turned on, enables `languages.selection.unknownAudioLanguage` to
             be used by Bazarr.
-
-            Sets `nixflix.bazarr.settings.general.parse_embedded_audio_track`.
           '';
         };
         unknownAudioLanguage = mkUndLanguageOption {
           description = ''
             The language to treat unknown language auto track as. shown when
             `languages.selection.deepAnalyzeMedia` is on.
-
-            Sets `nixflix.bazarr.settings.general.default_und_audio_lang`.
           '';
           job = "recalculate missing subtitles";
         };
         unknownEmbeddedSubtitlesLanguage = mkUndLanguageOption {
           description = ''
             The language to treat unknown language embedded subtitles track as.
-
-            Sets `nixflix.bazarr.settings.general.default_und_embedded_subtitles_lang`.
           '';
           job = "index all existing subtitles again";
         };
@@ -210,8 +409,6 @@ in
           Changing them in the web UI makes Bazarr recalculate missing
           subtitles right away. Changing them here does not, so existing items
           only change when Bazarr does that on its own schedule.
-
-          Sets `nixflix.bazarr.settings.general.language_equals`.
         '';
       };
     };
@@ -236,37 +433,5 @@ in
       '';
       default = { };
     };
-  };
-
-  config = {
-    assertions = languageMappings.assertions "nixflix.bazarr.languages.mappings" cfg.languages.mappings;
-
-    # Unconditional, so cfg.settings.general.{ip,port} exist for
-    # connectionAddress even when Bazarr is disabled.
-    nixflix.bazarr.settings =
-      let
-        general = cfg.application.general;
-        inherit (cfg.languages) selection defaultProfile;
-      in
-      {
-        general = {
-          ip = mkDefault general.host.bindAddress;
-          port = mkDefault general.host.port;
-          parse_embedded_audio_track = mkDefault selection.deepAnalyzeMedia;
-          default_und_audio_lang = mkDefault selection.unknownAudioLanguage;
-          default_und_embedded_subtitles_lang = mkDefault selection.unknownEmbeddedSubtitlesLanguage;
-          language_equals = mkDefault (languageMappings.toSetting cfg.languages.mappings);
-          # Whether series and movies that Bazarr adds get a default profile.
-          # The profile itself is set through the API in languages/profiles.
-          serie_default_enabled = mkDefault (defaultProfile.series != null);
-          movie_default_enabled = mkDefault (defaultProfile.movies != null);
-        };
-        auth = {
-          type = mkDefault general.security.authentication;
-          apikey = mkDefault general.security.apiKey;
-          username = mkDefault general.security.username;
-          password = mkDefault general.security.password;
-        };
-      };
   };
 }
